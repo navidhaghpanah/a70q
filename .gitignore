@@ -1,0 +1,16 @@
+# Local kernel source and downloaded toolchains
+kernel/
+toolchains/
+
+# Build products and flashable archives
+out/
+releases/
+*.log
+*.zip
+*.tar.gz
+*.gz
+
+# Editor/OS files
+.DS_Store
+*.swp
+*~
