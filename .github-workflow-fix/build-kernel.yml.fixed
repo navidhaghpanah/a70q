@@ -1,0 +1,60 @@
+name: Build Kali NetHunter Kernel for Galaxy A70 (SM-A705FN)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_repo:
+        description: "A70 kernel source Git repository"
+        required: true
+        default: "https://github.com/Thullalong69/android_kernel_samsung_a70q.git"
+      kernel_ref:
+        description: "Kernel source branch or tag"
+        required: true
+        default: "nethunter-v8.2"
+      kernel_commit:
+        description: "Optional pinned commit (empty follows the branch tip)"
+        required: false
+        default: "ae245ee0a9705e0c0733ed3abd0c54bab2d972b0"
+      defconfig_name:
+        description: "Defconfig name in arch/arm64/configs"
+        required: true
+        default: "a70q_nethunter_v8_defconfig"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      KERNEL_REPO: ${{ inputs.kernel_repo }}
+      KERNEL_REF: ${{ inputs.kernel_ref }}
+      KERNEL_COMMIT: ${{ inputs.kernel_commit }}
+      DEFCONFIG_NAME: ${{ inputs.defconfig_name }}
+      JOBS: 4
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Check shell syntax
+        run: |
+          for script in scripts/*.sh anykernel3/anykernel.sh; do
+            bash -n "${script}"
+          done
+
+      - name: Set up toolchains
+        run: bash scripts/setup_environment.sh
+
+      - name: Fetch A70 NetHunter kernel source
+        run: bash scripts/fetch_kernel.sh
+
+      - name: Build kernel and AnyKernel3 package
+        run: bash scripts/build.sh
+
+      - name: Upload flashable kernel
+        uses: actions/upload-artifact@v7
+        with:
+          name: NetHunter-Kernel-A705FN
+          path: releases/*.zip
+          if-no-files-found: error
+          retention-days: 7
