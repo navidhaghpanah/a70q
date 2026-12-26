@@ -12,14 +12,25 @@ OUTPUT_ZIP_DIR="$(cd "${OUTPUT_ZIP_DIR}" && pwd)"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AK3_TEMPLATE_DIR="${SCRIPT_DIR}/../anykernel3"
+AK3_REPO="${AK3_REPO:-https://github.com/osm0sis/AnyKernel3.git}"
+AK3_REF="${AK3_REF:-master}"
+# Reviewed AK3 core: uppercase variables, split_boot/flash_boot and dtbo
+# handling match the installer in this repository.
+AK3_COMMIT="${AK3_COMMIT:-41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1}"
 AK3_WORK_DIR="$(mktemp -d -t ak3_a705fn_XXXXXX)"
 ZIP_NAME="NetHunter-Kernel-A705FN-$(date +'%Y%m%d_%H%M').zip"
 ZIP_PATH="${OUTPUT_ZIP_DIR}/${ZIP_NAME}"
 cleanup() { rm -rf "${AK3_WORK_DIR}"; }
 trap cleanup EXIT
 
-echo "[-] Fetching AnyKernel3 template"
-git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git "${AK3_WORK_DIR}" >/dev/null 2>&1
+echo "[-] Fetching AnyKernel3 template (${AK3_COMMIT:-${AK3_REF}})"
+git clone --depth=1 --branch "${AK3_REF}" "${AK3_REPO}" "${AK3_WORK_DIR}" >/dev/null 2>&1
+if [ -n "${AK3_COMMIT}" ]; then
+    if ! git -C "${AK3_WORK_DIR}" cat-file -e "${AK3_COMMIT}^{commit}" 2>/dev/null; then
+        git -C "${AK3_WORK_DIR}" fetch --depth=1 origin "${AK3_COMMIT}" >/dev/null 2>&1
+    fi
+    git -C "${AK3_WORK_DIR}" checkout --detach "${AK3_COMMIT}" >/dev/null 2>&1
+fi
 cp "${AK3_TEMPLATE_DIR}/anykernel.sh" "${AK3_WORK_DIR}/anykernel.sh"
 
 # The A70 defconfig appends the DTB to the compressed kernel.  Preserve the
@@ -41,14 +52,22 @@ fi
 cp "${IMAGE}" "${AK3_WORK_DIR}/${IMAGE_NAME}"
 echo "[+] Kernel image: ${IMAGE_NAME}"
 
-KVER="$(strings "${IMAGE}" 2>/dev/null | grep -m1 -E '^Linux version [0-9]' || true)"
+KVER=""
+# vmlinux is the most reliable source for the full /proc/version string.
+# Fall back to the image for prebuilt/synthetic outputs without vmlinux.
+if [ -s "${OUT_DIR}/vmlinux" ]; then
+    KVER="$(strings "${OUT_DIR}/vmlinux" 2>/dev/null | grep -m1 -E '^Linux version [0-9]' || true)"
+fi
+if [ -z "${KVER}" ]; then
+    KVER="$(strings "${IMAGE}" 2>/dev/null | grep -m1 -E '^Linux version [0-9]' || true)"
+fi
 if [ -z "${KVER}" ] && [[ "${IMAGE_NAME}" == *gz* ]]; then
     KVER="$(gzip -dc "${IMAGE}" 2>/dev/null | strings 2>/dev/null | grep -m1 -E '^Linux version [0-9]' || true)"
 fi
 if [ -n "${KVER}" ]; then
     echo "[+] Kernel version: ${KVER}"
 else
-    echo "[!] Could not read Linux version; helper module will self-remove if shipped" >&2
+    echo "[!] Could not read Linux version; a module helper will not be shipped" >&2
 fi
 
 # Most critical A70 drivers are built in.  Package modules only when the
@@ -59,6 +78,14 @@ HAS_MODULES=false
 if [ "${PACKAGE_MODULES}" != "0" ] && [ -d "${MODULE_ROOT}" ] && \
    find "${MODULE_ROOT}" -name '*.ko' -print -quit 2>/dev/null | grep -q .; then
     HAS_MODULES=true
+    if ! find "${MODULE_ROOT}" -name modules.dep -print -quit 2>/dev/null | grep -q .; then
+        echo "[!] Installed modules have no modules.dep; refusing an incomplete ZIP" >&2
+        exit 1
+    fi
+    if [ -z "${KVER}" ]; then
+        echo "[!] Could not determine the running kernel version for the module helper" >&2
+        exit 1
+    fi
     mkdir -p "${AK3_WORK_DIR}/modules/system/lib/modules"
     for release_path in "${MODULE_ROOT}"/*; do
         [ -d "${release_path}" ] || continue
@@ -74,13 +101,22 @@ if [ "${PACKAGE_MODULES}" != "0" ] && [ -d "${MODULE_ROOT}" ] && \
     find "${AK3_WORK_DIR}/modules" -type l -delete
     rm -f "${AK3_WORK_DIR}/modules/system/lib/modules/placeholder"
 
+    # Keep the full Linux version in modules/version for the /proc/version
+    # self-check, but use the conventional short kernel version in
+    # module.prop (Magisk/AK3 display it as a module version).
+    KERNEL_VERSION_SHORT="$(printf '%s\n' "${KVER}" | awk '{print $3}')"
+    KERNEL_VERSION_TAG="$(printf '%s\n' "${KVER}" | grep -oE '#[0-9]+' | head -1 || true)"
+    MODULE_VERSION="${KERNEL_VERSION_SHORT}"
+    if [ -n "${KERNEL_VERSION_TAG}" ]; then
+        MODULE_VERSION="${MODULE_VERSION} ${KERNEL_VERSION_TAG}"
+    fi
     cat > "${AK3_WORK_DIR}/modules/module.prop" <<EOF
 id=ak3-helper
 name=NHaghbayan NetHunter Kernel Modules (A70)
-version=${KVER#Linux version }
+version=${MODULE_VERSION}
 versionCode=1
 author=NHaghbayan
-description=External Wi-Fi/BT/Ethernet drivers for Kali NetHunter on SM-A705FN - by NHaghbayan
+description=Additional kernel modules for Kali NetHunter on SM-A705FN - by NHaghbayan
 EOF
     cat > "${AK3_WORK_DIR}/modules/post-fs-data.sh" <<'EOF'
 #!/system/bin/sh

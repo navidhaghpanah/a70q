@@ -4,7 +4,7 @@
 
 این مخزن نسخهٔ A70 پروژهٔ NetHunter است که از کار انجام‌شده روی A32 منتقل شده است. هدف، ساخت کرنل و بستهٔ AnyKernel3 برای همان دستگاه است؛ فایل‌های مخصوص A32/MTK مستقیماً روی این درخت اعمال نمی‌شوند.
 
-> **وضعیت:** اسکریپت‌های بیلد و بسته‌بندی برای A70 آماده شده‌اند، اما بیلد کامل و فلش روی دستگاه در این محیط تست نشده است. خروجی را فقط روی مدل، رام و تصویر بوت سازگار تست کنید.
+> **وضعیت:** یک بیلد کامل آزمایشی با Android Clang/LLD 14.0.6 موفق شد؛ `Image.gz-dtb`، DTB/DTBOها و ۱۴۲ ماژول ساخته و ZIP آزمایشی بسته‌بندی شد. فلش و اجرای installer روی دستگاه، انتخاب DTBO برای firmware و AVB هنوز تست نشده‌اند. خروجی را فقط روی مدل، رام و تصویر بوت سازگار تست کنید.
 
 ## مشخصات هدف
 
@@ -17,7 +17,7 @@
 | رام هدف سورس | LineageOS 20 / Android 13 |
 | defconfig | `a70q_nethunter_v8_defconfig` |
 | تصویر کرنل | `Image.gz-dtb` (DTB متصل به تصویر) |
-| پارتیشن بوت تست‌شده | `/dev/block/by-name/boot`، غیر A/B |
+| پارتیشن بوت مورد انتظار | `/dev/block/by-name/boot`، غیر A/B؛ باید روی firmware خودتان بررسی شود |
 
 سورس مرجع:
 [`Thullalong69/android_kernel_samsung_a70q`](https://github.com/Thullalong69/android_kernel_samsung_a70q)،
@@ -29,7 +29,7 @@
 - workflow دستی GitHub Actions برای ساخت ZIP.
 - اعتبارسنجی سخت‌گیرانه برای جلوگیری از بیلد سورس اشتباه یا حذف شدن درایورهای NetHunter.
 - بستهٔ AnyKernel3 با `split_boot` قبل از `flash_boot` و متغیرهای uppercase فعلی AK3.
-- اگر بیلد `.ko` تولید کند، ماژول‌ها با حفظ پوشهٔ `<kernel-release>/` و `modules.dep` بسته‌بندی می‌شوند و helper module در صورت تغییر کرنل خود را حذف می‌کند.
+- اگر بیلد `.ko` تولید کند، ماژول‌ها با حفظ پوشهٔ `<kernel-release>/` و `modules.dep` بسته‌بندی می‌شوند و helper module در صورت تغییر کرنل خود را حذف می‌کند. نصب helper فقط وقتی انجام می‌شود که یک module store از قبل از Magisk/KernelSU موجود باشد؛ این پکیج manager یا KernelSU را نصب نمی‌کند.
 
 ### تفاوت‌های مهم با A32
 
@@ -40,13 +40,13 @@
 
 ## بیلد محلی
 
-نیازمند Ubuntu/Debian و اتصال به GitHub است:
+نیازمند Ubuntu/Debian، GCC برای ابزارهای host، `bc`/`cpio`/`kmod` و اتصال به GitHub است. مسیر پیش‌فرض از Android Clang/LLD برای arm64 استفاده می‌کند و cross-GCC لازم ندارد. روی host از قبل آماده می‌توان با `SKIP_APT=1 bash scripts/setup_environment.sh` نصب apt را رد کرد:
 
 ```bash
 git clone https://github.com/navidhaghpanah/a70q.git
 cd a70q
 
-# dependencies + Android Clang 14.0.6 (r450784d) + cross GCC
+# dependencies + Android Clang/LLD 14.0.6 (r450784d)
 bash scripts/setup_environment.sh
 
 # دریافت سورس مرجع با commit پین‌شده
@@ -74,7 +74,7 @@ KERNEL_DIR=/path/to/android_kernel_samsung_a70q bash scripts/build.sh
 KERNEL_COMMIT='' bash scripts/fetch_kernel.sh
 ```
 
-`JOBS` را هم می‌توانید تغییر دهید؛ مقدار پیش‌فرض ۴ است تا مصرف حافظه کنترل شود.
+`JOBS` را هم می‌توانید تغییر دهید؛ مقدار پیش‌فرض ۴ است تا مصرف حافظه کنترل شود. بیلدهای بعدی از `.config` موجود استفاده می‌کنند؛ برای بازنشانی کامل بعد از تغییر سورس یا compiler، `RECONFIGURE=1 bash scripts/build.sh` اجرا کنید. اگر host شما هدرهای OpenSSL را نصب نکرده اما نسخهٔ سازگار آن‌ها و `libcrypto` را دارد، می‌توانید مسیرها را با `HOST_OPENSSL_INCLUDE` و `HOST_CRYPTO_LIB` به `scripts/build.sh` بدهید.
 
 ## GitHub Actions
 
@@ -94,6 +94,7 @@ KERNEL_COMMIT='' bash scripts/fetch_kernel.sh
   ```
 - defconfig مرجع برای LineageOS 20 / Android 13 است؛ پشتیبانی از One UI یا سایر ورژن‌های اندروید تضمین نشده است.
 - `Image.gz-dtb` شامل DTB است. انتخاب DTBO/DTBO revision باید با firmware دستگاه یکی باشد؛ یک DTB تصادفی جایگزین نکنید.
+- سورس A70 در هدف `dtbs` چندین overlay یورویی (`r00` تا `r14` با برخی شماره‌های حذف‌شده) می‌سازد؛ انتخاب مجموعه و ترتیب آن‌ها باید با firmware یکی باشد. ZIP فعلی `dtbo.img` را نمی‌نویسد و پارتیشن `dtbo` را دست نمی‌زند. اگر firmware شما به DTBO جدید نیاز دارد، باید تصویر سازگار و **امضاشده با AVB** جداگانه آماده و فلش شود؛ خروجی خام `mkdtimg` برای فلش مستقیم کافی نیست.
 - فلش موفق کامپایل به معنی سازگاری سخت‌افزاری یا تست روی گوشی نیست. اگر bootloop یا خطای boot image دیدید، ZIP را فلش نکنید و لاگ را بررسی کنید.
 
 ## ساختار
@@ -113,6 +114,6 @@ scripts/package_anykernel.sh        # ساخت ZIP و اعتبارسنجی آن
 
 - کرنل و پچ‌های NetHunter: [Thullalong69/android_kernel_samsung_a70q](https://github.com/Thullalong69/android_kernel_samsung_a70q) و پایهٔ [rtd1250/android_kernel_samsung_sm6150](https://github.com/rtd1250/android_kernel_samsung_sm6150).
 - قالب فلش: [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3) و مجوزش در ZIP حفظ می‌شود.
-- تولچین: Android Clang r450784d از mirror عمومی Droidian؛ نسخهٔ اصلی AOSP است.
+- تولچین: Android Clang 14.0.6 r450784d و LLD از mirror عمومی `kolak-devs/clang-r450784d`؛ نسخهٔ اصلی AOSP است. mirror قبلی Droidian به‌دلیل نبودن فایل کامل `clang-14` در اینجا استفاده نمی‌شود.
 
 کد کرنل تحت مجوزهای منابع اصلی (عمدتاً GPLv2) است. استفاده از ابزارهای تست امنیتی فقط برای محیط‌ها و دستگاه‌های مجاز است.

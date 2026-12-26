@@ -2,8 +2,9 @@
 ### Kali NetHunter Kernel Edition
 ###
 ### This package targets the LineageOS 20 / Android 13 a70q tree.  The
-### boot partition is deliberately non-A/B on the tested device.  Use the
-### UPPERCASE AK3 variables below; lowercase legacy names are ignored by
+### boot partition is expected to be non-A/B, but this must be verified on
+### the exact firmware.  Use the UPPERCASE AK3 variables below; lowercase
+### legacy names are ignored by
 ### current AnyKernel3 releases.
 
 properties() { '
@@ -34,7 +35,8 @@ set_perm_recursive 0 0 750 750 $RAMDISK/init* $RAMDISK/sbin;
 } # end attributes
 
 ## boot shell variables
-# Tested A70 layout: /dev/block/by-name/boot (non-A/B).
+# Expected A70 layout: /dev/block/by-name/boot (non-A/B). Verify this on the
+# exact firmware before flashing; do not assume every A70 variant is identical.
 BLOCK=/dev/block/by-name/boot;
 IS_SLOT_DEVICE=0;
 RAMDISK_COMPRESSION=auto;
@@ -75,6 +77,14 @@ install_modules() {
     ui_print "[-] No kernel modules in this package";
     return 0;
   fi
+
+  # This kernel does not add KernelSU support.  Do not create a module store
+  # on a stock device or install a manager binary from an APK; only augment an
+  # existing Magisk/KernelSU installation when one is already present.
+  if [ ! -d /data/adb/modules ] && [ ! -d /data/adb/magisk ] && [ ! -d /data/adb/ksu ]; then
+    ui_print "[-] No existing Magisk/KernelSU module store found; modules NOT installed";
+    return 0;
+  fi;
 
   ui_print " ";
   ui_print " Installing kernel modules...";
@@ -176,17 +186,6 @@ install_modules() {
     return 1;
   fi;
   rm -rf "$backupdir" 2>/dev/null;
-
-  # KernelSU-Next keeps ksud outside the module store; install it from
-  # the manager APK now, or module hooks have nothing to run them.
-  if [ ! -f /data/adb/ksud ]; then
-    for apk in /data/app/*/com.rifsxd.ksunext* /data/app/*/me.weishu.kernelsu*; do
-      [ -d "$apk" ] || continue;
-      for so in "$apk"/lib/*/libksud.so; do
-        [ -f "$so" ] && cp -f "$so" /data/adb/ksud && chmod 755 /data/adb/ksud && break 2;
-      done;
-    done;
-  fi;
 
   ui_print "    $(find "$moddir" -name '*.ko' 2>/dev/null | wc -l) modules -> $moddir";
   ui_print "    Magisk > Modules will show: $(grep '^name=' "$moddir/module.prop" 2>/dev/null | cut -d= -f2-)";
