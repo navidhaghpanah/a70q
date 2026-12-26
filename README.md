@@ -4,7 +4,7 @@
 
 این مخزن نسخهٔ A70 پروژهٔ NetHunter است که از کار انجام‌شده روی A32 منتقل شده است. هدف، ساخت کرنل و بستهٔ AnyKernel3 برای همان دستگاه است؛ فایل‌های مخصوص A32/MTK مستقیماً روی این درخت اعمال نمی‌شوند.
 
-> **وضعیت:** یک بیلد کامل آزمایشی با Android Clang/LLD 14.0.6 موفق شد؛ `Image.gz-dtb`، DTB/DTBOها و ۱۴۲ ماژول ساخته و ZIP آزمایشی بسته‌بندی شد. فلش و اجرای installer روی دستگاه، انتخاب DTBO برای firmware و AVB هنوز تست نشده‌اند. خروجی را فقط روی مدل، رام و تصویر بوت سازگار تست کنید.
+> **وضعیت:** یک بیلد کامل آزمایشی با Android Clang/LLD 14.0.6 موفق شد؛ `Image.gz-dtb`، DTB/DTBOها و ۱۴۲ ماژول ساخته و ZIP آزمایشی بسته‌بندی شد. fragmentٔ SIP و اسکریپت جداگانهٔ Asterisk اضافه شده‌اند؛ دو object واقعی SIP با Clang/LLD کامپایل شدند. native Linux Asterisk 20.22.0 نیز ساخته و با startup و authenticated REGISTER لوکال تست شده است (بدون تست تماس واقعی). بیلد کامل جدید کرنل با SIP و ZIP مربوطه هنوز اعتبارسنجی نشده‌اند. فلش و اجرای installer روی دستگاه، انتخاب DTBO برای firmware و AVB هنوز تست نشده‌اند. خروجی را فقط روی مدل، رام و تصویر بوت سازگار تست کنید.
 
 ## مشخصات هدف
 
@@ -76,6 +76,38 @@ KERNEL_COMMIT='' bash scripts/fetch_kernel.sh
 
 `JOBS` را هم می‌توانید تغییر دهید؛ مقدار پیش‌فرض ۴ است تا مصرف حافظه کنترل شود. بیلدهای بعدی از `.config` موجود استفاده می‌کنند؛ برای بازنشانی کامل بعد از تغییر سورس یا compiler، `RECONFIGURE=1 bash scripts/build.sh` اجرا کنید. اگر host شما هدرهای OpenSSL را نصب نکرده اما نسخهٔ سازگار آن‌ها و `libcrypto` را دارد، می‌توانید مسیرها را با `HOST_OPENSSL_INCLUDE` و `HOST_CRYPTO_LIB` به `scripts/build.sh` بدهید.
 
+## SIP gateway: kernel و userspace جدا هستند
+
+برای SIP/NAT در کرنل A70، fragmentٔ `configs/sip.conf` را به `.config` اضافه
+می‌کند و بعد از `olddefconfig` وجود `CONFIG_NF_CONNTRACK_SIP` و
+`CONFIG_NF_NAT_SIP` را بررسی می‌کند. این گزینه‌ها به‌صورت built-in فعال می‌شوند
+تا helper در مسیر boot/firewall در دسترس باشد. کانفیگ موجود بدون تغییر بی‌دلیل
+بازنویسی نمی‌شود؛ اگر fragment مؤثر تغییر کند، فقط همان مرحله `olddefconfig`
+اجرا می‌شود.
+
+```bash
+# پیش‌فرض: SIP conntrack/NAT فعال است
+bash scripts/build.sh
+
+# اگر intentionally نمی‌خواهید SIP helper داشته باشید
+ENABLE_SIP=0 bash scripts/build.sh
+```
+
+Asterisk یک سرویس SIP/VoIP در userspace است و در ZIP کرنل قرار نمی‌گیرد.
+برای ساخت native Linux با منبع و commit پین‌شدهٔ `20.22.0`:
+
+```bash
+bash scripts/build_asterisk.sh
+# یا برای کانال legacy: ASTERISK_SIP_CHANNEL=chan_sip bash scripts/build_asterisk.sh
+```
+
+خروجی staging root و archive در `releases/` ساخته می‌شود. configهای starter
+با `allowguest=no` و dialplan محدود هستند؛ قبل از exposure به شبکه، رمزها،
+ACL/firewall و dialplan را بازبینی کنید. جزئیات و وابستگی‌ها در
+`asterisk/README.md` آمده است. این اسکریپت روی Android اجرا نمی‌شود و هیچ
+binary یا عملکرد Asterisk روی A70/Android بدون پورت NDK/Bionic و تست دستگاه
+ادعا نمی‌کند؛ فهرست بررسی آن در `docs/android-asterisk.md` است.
+
 ## GitHub Actions
 
 به بخش **Actions** بروید، workflow **Build Kali NetHunter Kernel for Galaxy A70** را انتخاب و **Run workflow** بزنید. در پایان artifact با نام `NetHunter-Kernel-A705FN` آماده می‌شود.
@@ -105,9 +137,13 @@ anykernel3/anykernel.sh             # تنظیمات فلش مخصوص A70
 scripts/fetch_kernel.sh             # دریافت سورس مرجع
 scripts/setup_environment.sh        # وابستگی‌ها و تولچین
 scripts/verify_kernel.sh            # بررسی سورس و درایورها
-scripts/configure_kernel.sh         # ساخت .config واقعی
-scripts/build.sh                    # کامپایل و پکیج
+scripts/configure_kernel.sh         # ساخت .config واقعی + fragmentٔ SIP
+scripts/build.sh                    # کامپایل و پکیج کرنل
 scripts/package_anykernel.sh        # ساخت ZIP و اعتبارسنجی آن
+scripts/build_asterisk.sh           # build جداگانهٔ Asterisk برای Linux
+configs/sip.conf                    # NF_CONNTRACK_SIP و NF_NAT_SIP
+asterisk/configs/                   # starter configs امن برای SIP/PJSIP
+docs/android-asterisk.md            # checklist پورت Android (تست‌نشده)
 ```
 
 ## Credits و مجوز
@@ -115,5 +151,6 @@ scripts/package_anykernel.sh        # ساخت ZIP و اعتبارسنجی آن
 - کرنل و پچ‌های NetHunter: [Thullalong69/android_kernel_samsung_a70q](https://github.com/Thullalong69/android_kernel_samsung_a70q) و پایهٔ [rtd1250/android_kernel_samsung_sm6150](https://github.com/rtd1250/android_kernel_samsung_sm6150).
 - قالب فلش: [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3) و مجوزش در ZIP حفظ می‌شود.
 - تولچین: Android Clang 14.0.6 r450784d و LLD از mirror عمومی `kolak-devs/clang-r450784d`؛ نسخهٔ اصلی AOSP است. mirror قبلی Droidian به‌دلیل نبودن فایل کامل `clang-14` در اینجا استفاده نمی‌شود.
+- Asterisk userspace: [asterisk/asterisk](https://github.com/asterisk/asterisk)، تگ `20.22.0` و commit پین‌شده؛ مجوزهای Asterisk و dependencies bundled در بستهٔ Linux حفظ می‌شوند.
 
 کد کرنل تحت مجوزهای منابع اصلی (عمدتاً GPLv2) است. استفاده از ابزارهای تست امنیتی فقط برای محیط‌ها و دستگاه‌های مجاز است.
