@@ -6,7 +6,16 @@ BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 KERNEL_DIR="${KERNEL_DIR:-${BASE_DIR}/kernel}"
 OUT_DIR="${OUT_DIR:-${BASE_DIR}/out}"
 RELEASE_DIR="${RELEASE_DIR:-${BASE_DIR}/releases}"
-DEFCONFIG_NAME="${DEFCONFIG_NAME:-a70q_nethunter_v8_defconfig}"
+KERNEL_PROFILE="${KERNEL_PROFILE:-los20}"
+case "${KERNEL_PROFILE}" in
+    los20)   DEFAULT_DEFCONFIG="a70q_nethunter_v8_defconfig" ;;
+    los22.2) DEFAULT_DEFCONFIG="a70q_defconfig" ;;
+    *)
+        echo "[!] KERNEL_PROFILE must be los20 or los22.2 (got '${KERNEL_PROFILE}')" >&2
+        exit 1
+        ;;
+esac
+DEFCONFIG_NAME="${DEFCONFIG_NAME:-${DEFAULT_DEFCONFIG}}"
 JOBS="${JOBS:-4}"
 CLANG_DIR="${CLANG_DIR:-${BASE_DIR}/toolchains/clang-r450784d}"
 if [ -z "${DEPMOD:-}" ]; then
@@ -82,6 +91,12 @@ if [ -n "${HOST_OPENSSL_INCLUDE:-}" ] || [ -n "${HOST_CRYPTO_LIB:-}" ]; then
     MAKE_ARGS+=("HOSTLOADLIBES_extract-cert=${HOST_CRYPTO_LIB}")
 fi
 
+# The los22.2 tree is plain LineageOS; port the NetHunter patches from the
+# pinned reference tree before verifying markers/config (idempotent).
+if [ "${KERNEL_PROFILE}" = "los22.2" ] && [ "${ENABLE_NETHUNTER:-1}" = "1" ]; then
+    bash "${BASE_DIR}/scripts/apply_nethunter_patches.sh" "${KERNEL_DIR}"
+fi
+
 bash "${BASE_DIR}/scripts/verify_kernel.sh" "${KERNEL_DIR}" "${DEFCONFIG_NAME}"
 bash "${BASE_DIR}/scripts/configure_kernel.sh" "${KERNEL_DIR}" "${DEFCONFIG_NAME}" "${OUT_DIR}"
 
@@ -114,6 +129,14 @@ if [ -d "${MODULE_ROOT}" ] && \
     echo "[!] modules_install did not produce modules.dep" >&2
     echo "    Install kmod/depmod and rerun; packaging incomplete module metadata is not safe." >&2
     exit 1
+fi
+
+# AnyKernel3 refuses unsupported Android versions; stamp the package with
+# the profile's target (13 for los20, 15 for los22.2) unless overridden.
+if [ "${KERNEL_PROFILE}" = "los22.2" ]; then
+    export TARGET_ANDROID_VERSION="${TARGET_ANDROID_VERSION:-15}"
+else
+    export TARGET_ANDROID_VERSION="${TARGET_ANDROID_VERSION:-13}"
 fi
 
 bash "${BASE_DIR}/scripts/package_anykernel.sh" "${KERNEL_DIR}" "${OUT_DIR}" "${RELEASE_DIR}"

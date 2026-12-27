@@ -116,6 +116,17 @@ workflow جدید **Build SIP Kernel for Galaxy A70** (`.github/workflows/sip-ke
 
 اگر push مستقیم فایل‌های workflow به‌خاطر نبودن مجوز `workflows` برای GitHub App رد شد، نسخهٔ یکسان در `.github-workflow-fix/sip-kernel.yml.fixed` نگه‌داری می‌شود و باید از طریق web UI در مسیر `.github/workflows/sip-kernel.yml` نصب شود (دستورالعمل در `.github-workflow-fix/README.md`).
 
+### پروفایل LineageOS 22.2 ‏(Android 15)
+
+workflow ورودی `kernel_profile` دارد:‏ `los20` (پیش‌فرض، LineageOS 20/Android 13) یا `los22.2` (LineageOS 22.2/Android 15). در حالت `los22.2` سورس از `a70q-lineage/android_kernel_samsung_sm6150` شاخهٔ `lineage-22.2` با کامیت پین‌شدهٔ `f6d944f09fc97381d3f70511cf6887bdad25078e` گرفته می‌شود، پچ‌های NetHunter هنگام بیلد از درخت پین‌شدهٔ Thullalong69 پورت می‌شوند (`scripts/apply_nethunter_patches.sh`)، کانفیگ روی `a70q_defconfig` + fragmentهای‏ `configs/nethunter.conf` و `configs/sip.conf` ساخته می‌شود و ZIP با ‏`supported.versions=15` بسته‌بندی می‌شود؛ لوکال هم همین‌طور:
+
+```bash
+rm -rf kernel out   # هنگام جابه‌جایی پروفایل، سورس قبلی را دور بیندازید
+KERNEL_PROFILE=los22.2 bash scripts/build.sh
+```
+
+برای بیلد plain ‏22.2 بدون درایورهای NetHunter:‏ `ENABLE_NETHUNTER=0 KERNEL_PROFILE=los22.2 bash scripts/build.sh`. برای آپلود خروجی 22.2 به ریلیز جدا، مقدار `release_tag=sip-kernel-a70q-los22.2` بدهید تا دارایی 20 روی‌هم‌نویسی نشود.
+
 ورودی‌ها برای تست سورس جایگزین هم در دسترس‌اند؛ تغییر `defconfig_name` یا سورس به معنی تست‌نشده بودن نتیجه است. سبز شدن workflow فقط کامپایل و بسته‌بندی را ثابت می‌کند: فلش/بوت روی دستگاه، سازگاری DTBO/AVB و تماس واقعی SIP هنوز تست نشده‌اند.
 
 ## قبل از فلش — لطفاً بخوانید
@@ -147,7 +158,9 @@ scripts/configure_kernel.sh         # ساخت .config واقعی + fragmentٔ S
 scripts/build.sh                    # کامپایل و پکیج کرنل
 scripts/package_anykernel.sh        # ساخت ZIP و اعتبارسنجی آن
 scripts/build_asterisk.sh           # build جداگانهٔ Asterisk برای Linux
+scripts/apply_nethunter_patches.sh  # پورت پچ NetHunter روی درخت 22.2
 configs/sip.conf                    # NF_CONNTRACK_SIP و NF_NAT_SIP
+configs/nethunter.conf              # درایورهای NetHunter برای پروفایل los22.2
 asterisk/configs/                   # starter configs امن برای SIP/PJSIP
 docs/android-asterisk.md            # checklist پورت Android (تست‌نشده)
 ```

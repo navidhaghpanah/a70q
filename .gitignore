@@ -1,5 +1,6 @@
 # Local kernel source and downloaded toolchains
 kernel/
+kernel-nethunter-ref/
 toolchains/
 
 # Build products and flashable archives

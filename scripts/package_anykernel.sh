@@ -32,6 +32,17 @@ if [ -n "${AK3_COMMIT}" ]; then
     git -C "${AK3_WORK_DIR}" checkout --detach "${AK3_COMMIT}" >/dev/null 2>&1
 fi
 cp "${AK3_TEMPLATE_DIR}/anykernel.sh" "${AK3_WORK_DIR}/anykernel.sh"
+# The committed template targets Android 13 (los20).  Stamp the staged copy
+# with the profile's Android version so AnyKernel3 accepts the package on
+# the intended ROM (15 for the los22.2 profile; see scripts/build.sh).
+TARGET_ANDROID_VERSION="${TARGET_ANDROID_VERSION:-13}"
+sed -i "s/^supported\.versions=.*/supported.versions=${TARGET_ANDROID_VERSION}/" \
+    "${AK3_WORK_DIR}/anykernel.sh"
+if ! grep -q "^supported.versions=${TARGET_ANDROID_VERSION}$" "${AK3_WORK_DIR}/anykernel.sh"; then
+    echo "[!] Failed to stamp supported.versions=${TARGET_ANDROID_VERSION} into anykernel.sh" >&2
+    exit 1
+fi
+echo "[+] Target Android version: ${TARGET_ANDROID_VERSION}"
 
 # The A70 defconfig appends the DTB to the compressed kernel.  Preserve the
 # exact output name: AK3 gives Image.gz precedence over Image.gz-dtb when
