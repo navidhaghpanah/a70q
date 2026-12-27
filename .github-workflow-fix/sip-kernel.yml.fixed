@@ -1,0 +1,131 @@
+name: Build SIP Kernel for Galaxy A70 (SM-A705FN)
+
+# Builds the A70 NetHunter kernel with the SIP conntrack/NAT helpers
+# (configs/sip.conf, ENABLE_SIP=1 by default) and packages the flashable
+# AnyKernel3 ZIP.  The ZIP is kept as a workflow artifact and, by default,
+# also uploaded to the prerelease named by `release_tag`.
+#
+# Release upload runs here, inside GitHub Actions, because asset uploads
+# (uploads.github.com) are blocked in some local/agent sandboxes.  The
+# pre-existing prerelease `sip-kernel-a70q-e4bea6f` was created without
+# assets for exactly that reason; re-running this workflow with
+# upload_to_release=true attaches the freshly built ZIP to it.
+#
+# Honest limits: a green run proves only that the kernel compiles and the
+# ZIP packages/verifies.  No device flash/boot test, DTBO/AVB check, or
+# real SIP call has been completed for this build.
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_repo:
+        description: "A70 kernel source Git repository"
+        required: true
+        default: "https://github.com/Thullalong69/android_kernel_samsung_a70q.git"
+      kernel_ref:
+        description: "Kernel source branch or tag"
+        required: true
+        default: "nethunter-v8.2"
+      kernel_commit:
+        description: "Optional pinned commit (empty follows the branch tip)"
+        required: false
+        default: "ae245ee0a9705e0c0733ed3abd0c54bab2d972b0"
+      defconfig_name:
+        description: "Defconfig name in arch/arm64/configs"
+        required: true
+        default: "a70q_nethunter_v8_defconfig"
+      enable_sip:
+        description: "CONFIG_NF_CONNTRACK_SIP / CONFIG_NF_NAT_SIP helpers (configs/sip.conf)"
+        required: true
+        type: choice
+        options:
+          - "1"
+          - "0"
+        default: "1"
+      upload_to_release:
+        description: "Upload the ZIP to the release named below (needs contents: write)"
+        required: true
+        type: boolean
+        default: true
+      release_tag:
+        description: "Release tag to attach the ZIP to (leave empty with upload_to_release=false for artifact-only)"
+        required: false
+        default: "sip-kernel-a70q-e4bea6f"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sip-kernel-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      KERNEL_REPO: ${{ inputs.kernel_repo }}
+      KERNEL_REF: ${{ inputs.kernel_ref }}
+      KERNEL_COMMIT: ${{ inputs.kernel_commit }}
+      DEFCONFIG_NAME: ${{ inputs.defconfig_name }}
+      ENABLE_SIP: ${{ inputs.enable_sip }}
+      JOBS: 4
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Check shell syntax
+        run: |
+          for script in scripts/*.sh anykernel3/anykernel.sh; do
+            bash -n "${script}"
+          done
+
+      - name: Set up toolchains
+        run: bash scripts/setup_environment.sh
+
+      - name: Fetch A70 NetHunter kernel source
+        run: bash scripts/fetch_kernel.sh
+
+      - name: Build SIP kernel and AnyKernel3 package
+        run: bash scripts/build.sh
+
+      - name: List and hash the flashable ZIP
+        run: |
+          ls -lh releases/
+          sha256sum releases/*.zip
+          {
+            echo "### A70 SIP kernel ZIP"
+            echo '```'
+            sha256sum releases/*.zip
+            ls -lh releases/
+            echo '```'
+            echo "ENABLE_SIP=${ENABLE_SIP} — not device/flash tested; DTBO/AVB and real SIP calls remain unverified."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload flashable kernel artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: NetHunter-Kernel-A705FN-SIP
+          path: releases/*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload ZIP to release
+        if: inputs.upload_to_release && inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          REPO="${{ github.repository }}"
+          if gh release view "${RELEASE_TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            echo "Release ${RELEASE_TAG} exists; uploading (clobbering same-name assets)."
+            gh release upload "${RELEASE_TAG}" releases/*.zip --repo "${REPO}" --clobber
+          else
+            echo "Release ${RELEASE_TAG} does not exist yet; creating it as a prerelease."
+            gh release create "${RELEASE_TAG}" releases/*.zip \
+              --repo "${REPO}" \
+              --prerelease \
+              --title "A70 SIP kernel - build only (device test pending)" \
+              --notes "Auto-built by .github/workflows/sip-kernel.yml (ENABLE_SIP=${ENABLE_SIP}). Build/package verified in CI only: no device flash or boot test, DTBO/AVB compatibility unverified, and no real SIP call has been completed."
+          fi
+          gh release view "${RELEASE_TAG}" --repo "${REPO}" --json assets --jq '.assets[].name'

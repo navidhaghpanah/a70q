@@ -112,7 +112,11 @@ binary یا عملکرد Asterisk روی A70/Android بدون پورت NDK/Bioni
 
 به بخش **Actions** بروید، workflow **Build Kali NetHunter Kernel for Galaxy A70** را انتخاب و **Run workflow** بزنید. در پایان artifact با نام `NetHunter-Kernel-A705FN` آماده می‌شود.
 
-ورودی‌ها برای تست سورس جایگزین هم در دسترس‌اند؛ تغییر `defconfig_name` یا سورس به معنی تست‌نشده بودن نتیجه است.
+workflow جدید **Build SIP Kernel for Galaxy A70** (`.github/workflows/sip-kernel.yml`) همین بیلد را با `ENABLE_SIP=1` پیش‌فرض اجرا می‌کند، ZIP را به‌صورت artifact با نام `NetHunter-Kernel-A705FN-SIP` نگه می‌دارد و در صورت فعال بودن `upload_to_release` همان فایل را به release با تگ `sip-kernel-a70q-e4bea6f` (پری‌ریلیز موجود، فعلاً بدون دارایی) پیوست می‌کند؛ آپلود asset داخل Actions انجام می‌شود چون `uploads.github.com` در بعضی sandboxهای لوکال/agent مسدود است. اگر آن release وجود نداشته باشد workflow آن را به‌صورت prerelease می‌سازد.
+
+اگر push مستقیم فایل‌های workflow به‌خاطر نبودن مجوز `workflows` برای GitHub App رد شد، نسخهٔ یکسان در `.github-workflow-fix/sip-kernel.yml.fixed` نگه‌داری می‌شود و باید از طریق web UI در مسیر `.github/workflows/sip-kernel.yml` نصب شود (دستورالعمل در `.github-workflow-fix/README.md`).
+
+ورودی‌ها برای تست سورس جایگزین هم در دسترس‌اند؛ تغییر `defconfig_name` یا سورس به معنی تست‌نشده بودن نتیجه است. سبز شدن workflow فقط کامپایل و بسته‌بندی را ثابت می‌کند: فلش/بوت روی دستگاه، سازگاری DTBO/AVB و تماس واقعی SIP هنوز تست نشده‌اند.
 
 ## قبل از فلش — لطفاً بخوانید
 
@@ -132,7 +136,9 @@ binary یا عملکرد Asterisk روی A70/Android بدون پورت NDK/Bioni
 ## ساختار
 
 ```text
+.github/workflows/sip-kernel.yml      # workflow بیلد SIP + آپلود release (نصب دستی، پایین)
 .github-workflow-fix/build-kernel.yml.fixed  # workflow برای کپی دستی
+.github-workflow-fix/sip-kernel.yml.fixed    # نسخهٔ یکسان SIP برای کپی دستی
 anykernel3/anykernel.sh             # تنظیمات فلش مخصوص A70
 scripts/fetch_kernel.sh             # دریافت سورس مرجع
 scripts/setup_environment.sh        # وابستگی‌ها و تولچین
