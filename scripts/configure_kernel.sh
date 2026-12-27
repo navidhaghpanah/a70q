@@ -26,6 +26,28 @@ if [ "${ENABLE_SIP}" != "0" ] && [ "${ENABLE_SIP}" != "1" ]; then
     exit 1
 fi
 
+# The los22.2 profile builds the stock LineageOS 22.2 tree, whose
+# a70q_defconfig leaves mac80211/USB Wi-Fi off.  ENABLE_NETHUNTER=1 (the
+# default for that profile) applies configs/nethunter.conf on top; the
+# source patches themselves are ported beforehand by
+# scripts/apply_nethunter_patches.sh.  The fragment is ignored for the
+# los20 profile, whose tree already ships the NetHunter configuration.
+KERNEL_PROFILE="${KERNEL_PROFILE:-los20}"
+ENABLE_NETHUNTER="${ENABLE_NETHUNTER:-1}"
+NETHUNTER_CONFIG_FRAGMENT="${NETHUNTER_CONFIG_FRAGMENT:-${BASE_DIR}/configs/nethunter.conf}"
+NETHUNTER_CONFIG_FRAGMENT="$(readlink -m "${NETHUNTER_CONFIG_FRAGMENT}")"
+case "${KERNEL_PROFILE}" in
+    los20|los22.2) ;;
+    *)
+        echo "[!] KERNEL_PROFILE must be los20 or los22.2 (got '${KERNEL_PROFILE}')" >&2
+        exit 1
+        ;;
+esac
+if [ "${ENABLE_NETHUNTER}" != "0" ] && [ "${ENABLE_NETHUNTER}" != "1" ]; then
+    echo "[!] ENABLE_NETHUNTER must be 0 or 1" >&2
+    exit 1
+fi
+
 CONFIG_FILE="${OUT_DIR}/.config"
 # Use the same compiler selection as build.sh.  Running defconfig with the
 # host GCC while the actual build uses Clang can change compiler-feature
@@ -128,6 +150,62 @@ else
     fi
 fi
 
+# Same fragment mechanism for the NetHunter drivers on the los22.2
+# profile.  Disabling must also clean up symbols an earlier invocation
+# enabled, mirroring the SIP disable branch above.
+if [ "${KERNEL_PROFILE}" = "los22.2" ]; then
+    if [ "${ENABLE_NETHUNTER}" = "1" ]; then
+        if [ ! -f "${NETHUNTER_CONFIG_FRAGMENT}" ]; then
+            echo "[!] NetHunter config fragment not found: ${NETHUNTER_CONFIG_FRAGMENT}" >&2
+            exit 1
+        fi
+
+        NH_TMP="$(mktemp "${OUT_DIR}/.nh-config.XXXXXX")"
+        NH_CLEAN="$(mktemp "${OUT_DIR}/.nh-fragment.XXXXXX")"
+        cp "${CONFIG_FILE}" "${NH_TMP}"
+        sed '/^[[:space:]]*#/d; /^[[:space:]]*$/d' \
+            "${NETHUNTER_CONFIG_FRAGMENT}" > "${NH_CLEAN}"
+
+        while IFS= read -r setting; do
+            case "${setting}" in
+                CONFIG_*=y|CONFIG_*=m|CONFIG_*=n)
+                    symbol="${setting%%=*}"
+                    value="${setting#*=}"
+                    symbol="${symbol#CONFIG_}"
+                    case "${value}" in
+                        y) option=--enable ;;
+                        m) option=--module ;;
+                        n) option=--disable ;;
+                    esac
+                    "${KERNEL_DIR}/scripts/config" --file "${NH_TMP}" \
+                        "${option}" "${symbol}"
+                    ;;
+                *)
+                    echo "[!] Invalid NetHunter fragment setting: ${setting}" >&2
+                    exit 1
+                    ;;
+            esac
+        done < "${NH_CLEAN}"
+
+        if ! cmp -s "${CONFIG_FILE}" "${NH_TMP}"; then
+            cp "${NH_TMP}" "${CONFIG_FILE}"
+            NEED_OLDCONFIG=1
+        fi
+    else
+        NH_TMP="$(mktemp "${OUT_DIR}/.nh-config.XXXXXX")"
+        cp "${CONFIG_FILE}" "${NH_TMP}"
+        "${KERNEL_DIR}/scripts/config" --file "${NH_TMP}" \
+            --disable MAC80211 --disable ATH9K_HTC --disable CARL9170 \
+            --disable MT7601U --disable RT2800USB --disable RTL8187 \
+            --disable RTL8192CU --disable RTL8XXXU --disable 88XXAU \
+            --disable ZD1211RW --disable BT_RFCOMM --disable BT_HCIBTUSB
+        if ! cmp -s "${CONFIG_FILE}" "${NH_TMP}"; then
+            cp "${NH_TMP}" "${CONFIG_FILE}"
+            NEED_OLDCONFIG=1
+        fi
+    fi
+fi
+
 # Resolve Kconfig once after either a fresh defconfig or a real fragment
 # change.  An unchanged incremental configuration does not touch timestamps.
 if [ "${NEED_OLDCONFIG}" = "1" ]; then
@@ -151,7 +229,27 @@ if [ "${ENABLE_SIP}" = "1" ]; then
     done
 fi
 
-for symbol in CFG80211 MAC80211 ATH9K_HTC BT_RFCOMM USB_CONFIGFS_F_HID TUN; do
+if [ "${KERNEL_PROFILE}" = "los22.2" ] && [ "${ENABLE_NETHUNTER}" = "1" ]; then
+    # Same rule as the SIP fragment: the fragment is a request, not proof
+    # that Kconfig kept the drivers.  Fail loudly if dependencies drop any.
+    for symbol in \
+        MAC80211 ATH9K_HTC CARL9170 MT7601U RT2800USB \
+        RTL8187 RTL8192CU RTL8XXXU 88XXAU ZD1211RW \
+        BT_RFCOMM BT_HCIBTUSB; do
+        if ! grep -Eq "^CONFIG_${symbol}=[ym]$" "${CONFIG_FILE}"; then
+            echo "[!] CONFIG_${symbol} was dropped while resolving Kconfig" >&2
+            echo "    Enable its wireless/USB dependencies or inspect olddefconfig output." >&2
+            exit 1
+        fi
+    done
+fi
+
+REQUIRED_SYMBOLS=(CFG80211 USB_CONFIGFS_F_HID TUN)
+if [ "${KERNEL_PROFILE}" = "los20" ] || \
+   { [ "${KERNEL_PROFILE}" = "los22.2" ] && [ "${ENABLE_NETHUNTER}" = "1" ]; }; then
+    REQUIRED_SYMBOLS+=(MAC80211 ATH9K_HTC BT_RFCOMM)
+fi
+for symbol in "${REQUIRED_SYMBOLS[@]}"; do
     if ! grep -Eq "^CONFIG_${symbol}=[ym]" "${CONFIG_FILE}"; then
         echo "[!] CONFIG_${symbol} was dropped while resolving Kconfig" >&2
         exit 1
@@ -167,4 +265,7 @@ echo "[+] Configuration ready: ${CONFIG_FILE}"
 echo "    Kernel image: Image.gz-dtb"
 if [ "${ENABLE_SIP}" = "1" ]; then
     echo "    SIP conntrack/NAT helpers: enabled"
+fi
+if [ "${KERNEL_PROFILE}" = "los22.2" ] && [ "${ENABLE_NETHUNTER}" = "1" ]; then
+    echo "    NetHunter wireless/BT drivers (los22.2 fragment): enabled"
 fi

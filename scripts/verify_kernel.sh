@@ -38,11 +38,31 @@ require_marker net/mac80211/tx.c IEEE80211_TX_CTL_INJECTED
 require_marker drivers/net/wireless/ath/ath9k/htc_hst.c ath9k_htc_hst_connect_service
 require_marker drivers/bluetooth/btusb.c '0x2357, 0x0604'
 
-for symbol in CFG80211 MAC80211 ATH9K_HTC CARL9170 RTL8187 RTL8192CU \
-              MT7601U RT2800USB ZD1211RW BT_RFCOMM BT_HCIBTUSB \
-              USB_CONFIGFS_F_HID TUN QCA_CLD_WLAN; do
-    require_config "${symbol}"
-done
+# The los20 profile's defconfig already enables every NetHunter driver.
+# The los22.2 profile's stock a70q_defconfig deliberately leaves mac80211
+# and the USB adapters off (internal Wi-Fi is QCA CLD fullmac); those are
+# enabled by configs/nethunter.conf and enforced on the resolved .config
+# by scripts/configure_kernel.sh instead.  Either way, fail early on a
+# wrong source tree rather than after a long compile.
+KERNEL_PROFILE="${KERNEL_PROFILE:-los20}"
+case "${KERNEL_PROFILE}" in
+    los20)
+        for symbol in CFG80211 MAC80211 ATH9K_HTC CARL9170 RTL8187 RTL8192CU \
+                      MT7601U RT2800USB ZD1211RW BT_RFCOMM BT_HCIBTUSB \
+                      USB_CONFIGFS_F_HID TUN QCA_CLD_WLAN; do
+            require_config "${symbol}"
+        done
+        ;;
+    los22.2)
+        for symbol in CFG80211 USB_CONFIGFS_F_HID TUN QCA_CLD_WLAN; do
+            require_config "${symbol}"
+        done
+        ;;
+    *)
+        echo "[!] KERNEL_PROFILE must be los20 or los22.2 (got '${KERNEL_PROFILE}')" >&2
+        exit 1
+        ;;
+esac
 
 # The package format is part of the device contract, not a cosmetic detail.
 if ! grep -q '^CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE=y' "${DEFCONFIG}" || \
@@ -52,5 +72,6 @@ if ! grep -q '^CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE=y' "${DEFCONFIG}" || \
 fi
 
 echo "[+] Verified A70 NetHunter source and required driver configuration"
+echo "    Profile: ${KERNEL_PROFILE}"
 echo "    Defconfig: ${DEFCONFIG}"
 echo "    No A32 patches were applied."

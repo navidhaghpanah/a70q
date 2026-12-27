@@ -14,25 +14,41 @@ name: Build SIP Kernel for Galaxy A70 (SM-A705FN)
 # Honest limits: a green run proves only that the kernel compiles and the
 # ZIP packages/verifies.  No device flash/boot test, DTBO/AVB check, or
 # real SIP call has been completed for this build.
+#
+# kernel_profile selects the ROM target:
+#   los20    LineageOS 20 / Android 13 (Thullalong69 NetHunter v8.2 tree)
+#   los22.2  LineageOS 22.2 / Android 15 (a70q-lineage lineage-22.2 tree with
+#            NetHunter patches ported at build time, a70q_defconfig +
+#            configs/nethunter.conf, package stamped supported.versions=15)
+# Leave kernel_repo/kernel_ref/kernel_commit/defconfig_name empty to use
+# the selected profile's pinned defaults.
 on:
   workflow_dispatch:
     inputs:
+      kernel_profile:
+        description: "ROM target profile"
+        required: true
+        type: choice
+        options:
+          - "los20"
+          - "los22.2"
+        default: "los20"
       kernel_repo:
-        description: "A70 kernel source Git repository"
-        required: true
-        default: "https://github.com/Thullalong69/android_kernel_samsung_a70q.git"
-      kernel_ref:
-        description: "Kernel source branch or tag"
-        required: true
-        default: "nethunter-v8.2"
-      kernel_commit:
-        description: "Optional pinned commit (empty follows the branch tip)"
+        description: "A70 kernel source Git repository (empty = profile default)"
         required: false
-        default: "ae245ee0a9705e0c0733ed3abd0c54bab2d972b0"
+        default: ""
+      kernel_ref:
+        description: "Kernel source branch or tag (empty = profile default)"
+        required: false
+        default: ""
+      kernel_commit:
+        description: "Pinned commit (empty = profile pinned commit)"
+        required: false
+        default: ""
       defconfig_name:
-        description: "Defconfig name in arch/arm64/configs"
-        required: true
-        default: "a70q_nethunter_v8_defconfig"
+        description: "Defconfig name in arch/arm64/configs (empty = profile default)"
+        required: false
+        default: ""
       enable_sip:
         description: "CONFIG_NF_CONNTRACK_SIP / CONFIG_NF_NAT_SIP helpers (configs/sip.conf)"
         required: true
@@ -63,9 +79,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
+      KERNEL_PROFILE: ${{ inputs.kernel_profile }}
       KERNEL_REPO: ${{ inputs.kernel_repo }}
       KERNEL_REF: ${{ inputs.kernel_ref }}
-      KERNEL_COMMIT: ${{ inputs.kernel_commit }}
+      # Empty input falls back to the profile's pinned commit, matching
+      # scripts/fetch_kernel.sh defaults (los20 ae245ee, los22.2 f6d944f).
+      KERNEL_COMMIT: ${{ inputs.kernel_commit != '' && inputs.kernel_commit || (inputs.kernel_profile == 'los22.2' && 'f6d944f09fc97381d3f70511cf6887bdad25078e' || 'ae245ee0a9705e0c0733ed3abd0c54bab2d972b0') }}
       DEFCONFIG_NAME: ${{ inputs.defconfig_name }}
       ENABLE_SIP: ${{ inputs.enable_sip }}
       JOBS: 4

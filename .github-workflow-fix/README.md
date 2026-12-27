@@ -20,7 +20,10 @@ identical to `.github/workflows/sip-kernel.yml`. Paste it at
 `.github/workflows/sip-kernel.yml`, then run **Build SIP Kernel for Galaxy
 A70** with `enable_sip=1`, `upload_to_release=true` and
 `release_tag=sip-kernel-a70q-e4bea6f` to attach the built ZIP to the
-existing asset-less prerelease. That upload must happen in Actions because
+existing asset-less prerelease. For a LineageOS 22.2 (Android 15) build
+pick `kernel_profile=los22.2` and a separate tag such as
+`sip-kernel-a70q-los22.2` so the two ZIPs do not overwrite each other.
+That upload must happen in Actions because
 `uploads.github.com` is blocked in the agent sandbox.
 
 No token or password is needed for this manual step. The build script itself
