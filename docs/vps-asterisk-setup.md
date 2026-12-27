@@ -247,6 +247,70 @@ sudo tail -100 /var/log/asterisk/full 2>/dev/null || sudo tail -100 /var/log/ast
 asterisk -rx "pjsip show contacts"
 ```
 
+## به‌روزرسانی Gateway (gsm2sip) — تغییرات لازم روی سرور
+
+> این بخش وقتی لازم است که گوشی A70 نقش **GSM gateway** را بازی کند
+> (پروژهٔ `pulpoff/gsm2sip` روی گوشی): تماس از اسپانیا ← Asterisk ← گوشی ← سیم‌کارت ← هر شماره‌ای.
+> اگر Asterisk قبلاً طبق مراحل بالا نصب شده، فقط همین تغییرات دلتا را اعمال کن (اول بکاپ بگیر).
+
+### ۱) `qualify_frequency` روی endpointها
+
+در `pjsip.conf` به endpointهای `phone1` و `phone2` اضافه کن تا Asterisk با OPTIONS اتصال گوشی پشت NAT را زنده نگه دارد:
+
+```ini
+qualify_frequency=60
+```
+
+### ۲) کدک
+
+یکی از این دو را انتخاب کن و در هر دو سمت یکی باشد:
+
+- ساده‌ترین: گوشی gsm2sip روی **G.711 only**، سرور همان `ulaw/alaw` فعلی بماند؛ یا
+- روی سرور به endpointها `allow=g722` اضافه شود و در gsm2sip پیش‌فرض G.722 بماند.
+
+### ۳) Dialplan خروجی (اسپانیا ← سیم‌کارت ← هر شماره)
+
+در `extensions.conf`، بخش `[from-internal]` (اکستنشن `phone2` اینجاست):
+
+```ini
+; مثال: در Linphone اسپانیا شماره‌گیری 9 + 98912xxxxxxx
+exten => _9X.,1,NoOp(GSM gateway outbound)
+exten => _9X.,n,Set(PJSIP_HEADER(add,INVITE,X-GSM-Forward)=+${EXTEN:1})
+exten => _9X.,n,Dial(PJSIP/phone1,60)
+exten => _9X.,n,Hangup()
+```
+
+در نسخه‌های جدید gsm2sip شماره از Request-URI هم خوانده می‌شود و `Dial(PJSIP/+<number>@phone1)`
+کافی است؛ هر دو روش را روی سرور با تماس واقعی تست کن و همان که جواب داد نگه دار.
+
+### ۴) Dialplan ورودی از سیم‌کارت (کسی به شمارهٔ گوشی زنگ می‌زند ← اسپانیا)
+
+تماس ورودی GSM روی گوشی، از دید Asterisk یک تماس از endpoint `phone1` است. برای اینکه با تماس‌های عادی قاطی نشود:
+
+1. در `pjsip.conf` مقدار `context` مربوط به endpoint `phone1` را از `from-internal` به **`from-gsm`** عوض کن.
+2. در `extensions.conf` اضافه کن:
+
+```ini
+[from-gsm]
+exten => _X.,1,Dial(PJSIP/phone2,30)
+exten => _X.,n,Hangup()
+```
+
+### ۵) اعمال و وریفای
+
+```bash
+sudo tar -czf ~/asterisk-config-backup-$(date +%Y%m%d_%H%M%S).tgz -C /etc asterisk
+asterisk -rx "pjsip reload" || sudo systemctl restart asterisk
+asterisk -rx "dialplan show from-internal"
+asterisk -rx "dialplan show from-gsm"
+asterisk -rx "pjsip show endpoints"
+```
+
+تست نهایی (با گوشی آماده طبق `docs/a70-sip-setup.md`):
+
+- از کلاینت اسپانیا (`phone2`): بگیر `9` + شمارهٔ مقصد ← موبایل مقصد زنگ بخورد، صدا دوطرفه.
+- به شمارهٔ سیم‌کارت گوشی زنگ بزن ← تماس به `phone2` در اسپانیا برسد.
+
 ## عیب‌یابی سریع
 
 | علامت | علت محتمل | کار |
@@ -282,3 +346,5 @@ sudo ufw delete allow 10000:20000/udp
 ---
 
 *پس‌زمینه: کرنل گوشی (Galaxy A70، LineageOS 22.2) helperهای SIP کانترک/NAT کرنل را built-in دارد؛ این سرور فقط قسمت userspace/PBX را تأمین می‌کند. برای تماس از داخل شبکهٔ خانگی هم می‌شود به‌جای IP عمومی از IP داخلی سرور استفاده کرد، بدون هیچ تغییری در کانفیگ سمت سرور به‌جز domain.*
+
+*مراحل سمت گوشی (Linphone، تست تماس و چک‌لیست نهایی): `docs/a70-sip-setup.md`*
