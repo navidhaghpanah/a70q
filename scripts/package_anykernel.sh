@@ -306,7 +306,7 @@ cp -r "${SCRIPT_DIR}/../magisk-rtl8188eu-firmware/." "${FW_STAGE_DIR}/"
 cd "${FW_STAGE_DIR}"
 FW_ZIP_PATH="${OUTPUT_ZIP_DIR}/Magisk-RTL8188EU-Firmware-A705FN-${TS}.zip"
 ZIP_PATH="${FW_ZIP_PATH}"
-ZIP_ENTRIES=(module.prop vendor META-INF)
+ZIP_ENTRIES=(module.prop vendor system META-INF)
 rm -f "${ZIP_PATH}"
 if ! create_zip; then
     echo "[!] Error creating RTL8188EU firmware module ZIP" >&2
@@ -326,6 +326,7 @@ with zipfile.ZipFile(path) as zf:
     required = {
         "module.prop",
         "vendor/firmware/rtlwifi/rtl8188eufw.bin",
+        "system/vendor/firmware/rtlwifi/rtl8188eufw.bin",
         "META-INF/com/google/android/update-binary",
         "META-INF/com/google/android/updater-script",
     }

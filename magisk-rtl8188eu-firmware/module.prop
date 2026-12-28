@@ -3,4 +3,4 @@ name=RTL8188EU Firmware (rtl8188eufw.bin)
 version=1.0
 versionCode=1
 author=navidhaghpanah (a70q repo)
-description=Overlays /vendor/firmware/rtlwifi/rtl8188eufw.bin (from linux-firmware via the pop-os/linux-firmware mirror, sha256 2ff74315287529dec2e50eb57d6e0c97d2116f28ae166773ccdf93b6360000c4) so the in-kernel r8188eu driver can load firmware for RTL8188EU USB dongles (0bda:8179). Reboot and replug the dongle after installing.
+description=Overlays /vendor/firmware/rtlwifi/rtl8188eufw.bin (from linux-firmware via the pop-os/linux-firmware mirror, sha256 2ff74315287529dec2e50eb57d6e0c97d2116f28ae166773ccdf93b6360000c4) so the in-kernel r8188eu driver can load firmware for RTL8188EU USB dongles (0bda:8179). The file is shipped under both vendor/ and system/vendor/ placements (device-verified: system/vendor/ is the one Magisk mounts on Android 15/LOS22.2). Reboot and replug the dongle after installing.
