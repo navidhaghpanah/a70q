@@ -24,10 +24,14 @@ ZIP_PATH="${OUTPUT_ZIP_DIR}/${ZIP_NAME}"
 MAGISK_ZIP_PATH="${OUTPUT_ZIP_DIR}/Magisk-Kernel-A705FN-${TS}.zip"
 MAGISK_TEMPLATE_DIR="${SCRIPT_DIR}/../magisk-module"
 MAGISK_STAGE_DIR=""
+FW_STAGE_DIR=""
 cleanup() {
     rm -rf "${AK3_WORK_DIR}"
     if [ -n "${MAGISK_STAGE_DIR:-}" ]; then
         rm -rf "${MAGISK_STAGE_DIR}"
+    fi
+    if [ -n "${FW_STAGE_DIR:-}" ]; then
+        rm -rf "${FW_STAGE_DIR}"
     fi
     true
 }
@@ -290,5 +294,47 @@ with zipfile.ZipFile(path) as zf:
           __import__("os").path.getsize(path))
 PY
 echo "[+] Magisk module ZIP: ${MAGISK_ZIP_PATH}"
+
+# Also package the RTL8188EU firmware as a standalone Magisk overlay
+# module: the staging r8188eu driver request_firmware()s
+# rtlwifi/rtl8188eufw.bin at probe time and stock LOS vendor firmware
+# does not ship it (probe created wlan1 but failed to load firmware,
+# leaving a dead interface).  Overlaying the file fixes the probe.
+echo "[-] Packaging RTL8188EU firmware module ZIP"
+FW_STAGE_DIR="$(mktemp -d -t fw_a705fn_XXXXXX)"
+cp -r "${SCRIPT_DIR}/../magisk-rtl8188eu-firmware/." "${FW_STAGE_DIR}/"
+cd "${FW_STAGE_DIR}"
+FW_ZIP_PATH="${OUTPUT_ZIP_DIR}/Magisk-RTL8188EU-Firmware-A705FN-${TS}.zip"
+ZIP_PATH="${FW_ZIP_PATH}"
+ZIP_ENTRIES=(module.prop vendor META-INF)
+rm -f "${ZIP_PATH}"
+if ! create_zip; then
+    echo "[!] Error creating RTL8188EU firmware module ZIP" >&2
+    rm -f "${ZIP_PATH}"
+    exit 1
+fi
+python3 - "${ZIP_PATH}" <<'PY'
+import sys
+import zipfile
+
+path = sys.argv[1]
+with zipfile.ZipFile(path) as zf:
+    bad = zf.testzip()
+    if bad:
+        raise SystemExit("corrupt ZIP entry: " + bad)
+    names = set(zf.namelist())
+    required = {
+        "module.prop",
+        "vendor/firmware/rtlwifi/rtl8188eufw.bin",
+        "META-INF/com/google/android/update-binary",
+        "META-INF/com/google/android/updater-script",
+    }
+    missing = required - names
+    if missing:
+        raise SystemExit("missing ZIP entries: " + ", ".join(sorted(missing)))
+    print("[+] Verified RTL8188EU firmware module ZIP: %d bytes" %
+          __import__("os").path.getsize(path))
+PY
+echo "[+] RTL8188EU firmware module ZIP: ${FW_ZIP_PATH}"
 
 echo "[+] Flashable ZIP: ${AK3_ZIP_PATH}"
