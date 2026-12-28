@@ -1,0 +1,6 @@
+id=sipkernel_a70q
+name=A70 SIP/NetHunter Kernel (Magisk flash)
+version=__VERSION__
+versionCode=__VERSIONCODE__
+author=navidhaghpanah (a70q repo)
+description=Flashes the bundled los22.2 SIP/NetHunter kernel into the boot partition from Android via magiskboot, preserving the Magisk patch. Reboot required. The previous boot image is backed up to /data/local/tmp/a70-boot-backup-*.img.

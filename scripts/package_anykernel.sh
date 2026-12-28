@@ -18,9 +18,19 @@ AK3_REF="${AK3_REF:-master}"
 # handling match the installer in this repository.
 AK3_COMMIT="${AK3_COMMIT:-41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1}"
 AK3_WORK_DIR="$(mktemp -d -t ak3_a705fn_XXXXXX)"
-ZIP_NAME="NetHunter-Kernel-A705FN-$(date +'%Y%m%d_%H%M').zip"
+TS="$(date +'%Y%m%d_%H%M')"
+ZIP_NAME="NetHunter-Kernel-A705FN-${TS}.zip"
 ZIP_PATH="${OUTPUT_ZIP_DIR}/${ZIP_NAME}"
-cleanup() { rm -rf "${AK3_WORK_DIR}"; }
+MAGISK_ZIP_PATH="${OUTPUT_ZIP_DIR}/Magisk-Kernel-A705FN-${TS}.zip"
+MAGISK_TEMPLATE_DIR="${SCRIPT_DIR}/../magisk-module"
+MAGISK_STAGE_DIR=""
+cleanup() {
+    rm -rf "${AK3_WORK_DIR}"
+    if [ -n "${MAGISK_STAGE_DIR:-}" ]; then
+        rm -rf "${MAGISK_STAGE_DIR}"
+    fi
+    true
+}
 trap cleanup EXIT
 
 echo "[-] Fetching AnyKernel3 template (${AK3_COMMIT:-${AK3_REF}})"
@@ -227,4 +237,58 @@ with zipfile.ZipFile(path) as zf:
           (image, modules, __import__("os").path.getsize(path)))
 PY
 
-echo "[+] Flashable ZIP: ${ZIP_PATH}"
+# Also package the same kernel image as a Magisk module, so it can be
+# flashed from Android (Magisk app) without booting recovery: the module
+# repacks the current (Magisk-patched) boot image with magiskboot and
+# replaces only its kernel, preserving the Magisk patch.  The workflow
+# uploads releases/*.zip, so this file ships next to the AnyKernel3 ZIP.
+echo "[-] Packaging Magisk module ZIP"
+AK3_ZIP_PATH="${ZIP_PATH}"
+MAGISK_STAGE_DIR="$(mktemp -d -t magisk_a705fn_XXXXXX)"
+cp -r "${MAGISK_TEMPLATE_DIR}/." "${MAGISK_STAGE_DIR}/"
+cp "${IMAGE}" "${MAGISK_STAGE_DIR}/Image.gz-dtb"
+chmod 755 "${MAGISK_STAGE_DIR}/customize.sh" \
+    "${MAGISK_STAGE_DIR}/META-INF/com/google/android/update-binary"
+bash -n "${MAGISK_STAGE_DIR}/customize.sh"
+MAGISK_VERSION="$(date +'%Y%m%d.%H%M')"
+MAGISK_VERSIONCODE="$(date +%s)"
+sed -i "s/^version=.*/version=${MAGISK_VERSION}/; s/^versionCode=.*/versionCode=${MAGISK_VERSIONCODE}/" \
+    "${MAGISK_STAGE_DIR}/module.prop"
+grep -q "^version=${MAGISK_VERSION}$" "${MAGISK_STAGE_DIR}/module.prop"
+grep -q "^versionCode=${MAGISK_VERSIONCODE}$" "${MAGISK_STAGE_DIR}/module.prop"
+ZIP_PATH="${MAGISK_ZIP_PATH}"
+ZIP_ENTRIES=(module.prop customize.sh Image.gz-dtb META-INF skip_mount)
+cd "${MAGISK_STAGE_DIR}"
+rm -f "${ZIP_PATH}"
+if ! create_zip; then
+    echo "[!] Error creating Magisk module ZIP" >&2
+    rm -f "${ZIP_PATH}"
+    exit 1
+fi
+python3 - "${ZIP_PATH}" <<'PY'
+import sys
+import zipfile
+
+path = sys.argv[1]
+with zipfile.ZipFile(path) as zf:
+    bad = zf.testzip()
+    if bad:
+        raise SystemExit("corrupt ZIP entry: " + bad)
+    names = set(zf.namelist())
+    required = {
+        "module.prop",
+        "customize.sh",
+        "Image.gz-dtb",
+        "META-INF/com/google/android/update-binary",
+        "META-INF/com/google/android/updater-script",
+        "skip_mount",
+    }
+    missing = required - names
+    if missing:
+        raise SystemExit("missing ZIP entries: " + ", ".join(sorted(missing)))
+    print("[+] Verified Magisk module ZIP: %d bytes" %
+          __import__("os").path.getsize(path))
+PY
+echo "[+] Magisk module ZIP: ${MAGISK_ZIP_PATH}"
+
+echo "[+] Flashable ZIP: ${AK3_ZIP_PATH}"
