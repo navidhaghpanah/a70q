@@ -160,6 +160,16 @@ if [ "${KERNEL_PROFILE}" = "los22.2" ]; then
             exit 1
         fi
 
+        # The staging R8188EU driver is module-only upstream ("depends on
+        # m"); our AnyKernel packaging ships only the kernel image, so a
+        # module would never load on device (RTL8188EU dongles enumerated
+        # over OTG but never created an interface).  Drop the restriction
+        # so the fragment can build it in like the other USB Wi-Fi drivers.
+        R8188EU_KCONFIG="${KERNEL_DIR}/drivers/staging/rtl8188eu/Kconfig"
+        if [ -f "${R8188EU_KCONFIG}" ]; then
+            sed -i '/depends on m/d' "${R8188EU_KCONFIG}"
+        fi
+
         NH_TMP="$(mktemp "${OUT_DIR}/.nh-config.XXXXXX")"
         NH_CLEAN="$(mktemp "${OUT_DIR}/.nh-fragment.XXXXXX")"
         cp "${CONFIG_FILE}" "${NH_TMP}"
@@ -197,7 +207,7 @@ if [ "${KERNEL_PROFILE}" = "los22.2" ]; then
         "${KERNEL_DIR}/scripts/config" --file "${NH_TMP}" \
             --disable MAC80211 --disable ATH9K_HTC --disable CARL9170 \
             --disable MT7601U --disable RT2800USB --disable RTL8187 \
-            --disable RTL8192CU --disable RTL8XXXU --disable 88XXAU \
+            --disable RTL8192CU --disable RTL8XXXU --disable 88XXAU --disable R8188EU \
             --disable ZD1211RW --disable BT_RFCOMM --disable BT_HCIBTUSB
         if ! cmp -s "${CONFIG_FILE}" "${NH_TMP}"; then
             cp "${NH_TMP}" "${CONFIG_FILE}"
@@ -234,7 +244,7 @@ if [ "${KERNEL_PROFILE}" = "los22.2" ] && [ "${ENABLE_NETHUNTER}" = "1" ]; then
     # that Kconfig kept the drivers.  Fail loudly if dependencies drop any.
     for symbol in \
         MAC80211 ATH9K_HTC CARL9170 MT7601U RT2800USB \
-        RTL8187 RTL8192CU RTL8XXXU 88XXAU ZD1211RW \
+        RTL8187 RTL8192CU RTL8XXXU 88XXAU ZD1211RW R8188EU \
         BT_RFCOMM BT_HCIBTUSB; do
         if ! grep -Eq "^CONFIG_${symbol}=[ym]$" "${CONFIG_FILE}"; then
             echo "[!] CONFIG_${symbol} was dropped while resolving Kconfig" >&2
@@ -242,6 +252,14 @@ if [ "${KERNEL_PROFILE}" = "los22.2" ] && [ "${ENABLE_NETHUNTER}" = "1" ]; then
             exit 1
         fi
     done
+
+    # R8188EU must be built in (=y), not a module: the packaged ZIP ships
+    # no .ko files, so =m would silently never load on device (the dongle
+    # would enumerate over OTG but create no interface, as before).
+    if ! grep -Eq "^CONFIG_R8188EU=y$" "${CONFIG_FILE}"; then
+        echo "[!] CONFIG_R8188EU must resolve to =y (built-in); check the staging Kconfig patch and dependencies" >&2
+        exit 1
+    fi
 fi
 
 REQUIRED_SYMBOLS=(CFG80211 USB_CONFIGFS_F_HID TUN)
