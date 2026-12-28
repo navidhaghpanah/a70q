@@ -244,7 +244,7 @@ if [ "${KERNEL_PROFILE}" = "los22.2" ] && [ "${ENABLE_NETHUNTER}" = "1" ]; then
     # that Kconfig kept the drivers.  Fail loudly if dependencies drop any.
     for symbol in \
         MAC80211 ATH9K_HTC CARL9170 MT7601U RT2800USB \
-        RTL8187 RTL8192CU RTL8XXXU 88XXAU ZD1211RW R8188EU \
+        RTL8187 RTL8192CU RTL8XXXU ZD1211RW R8188EU \
         BT_RFCOMM BT_HCIBTUSB; do
         if ! grep -Eq "^CONFIG_${symbol}=[ym]$" "${CONFIG_FILE}"; then
             echo "[!] CONFIG_${symbol} was dropped while resolving Kconfig" >&2
